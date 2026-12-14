@@ -66,6 +66,8 @@ pub enum ReelOrder {
     #[default]
     AsShot,
     BestFirst,
+    /// By clip file name (natural number order), then time within the clip.
+    FileName,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -168,6 +170,21 @@ fn best_window(sel: &ClipSelection, rank: &dyn Fn(f32, f32, f32) -> f32, start: 
     best.1
 }
 
+/// Sort key that reads digit runs as numbers, so clip2 comes before clip10.
+fn name_key(name: &str) -> Vec<(String, u128)> {
+    let mut parts = Vec::new();
+    let mut rest = name;
+    while !rest.is_empty() {
+        let text_end = rest.find(|c: char| c.is_ascii_digit()).unwrap_or(rest.len());
+        let (text, tail) = rest.split_at(text_end);
+        let num_end = tail.find(|c: char| !c.is_ascii_digit()).unwrap_or(tail.len());
+        let (num, tail) = tail.split_at(num_end);
+        parts.push((text.to_lowercase(), num.parse().unwrap_or(0)));
+        rest = tail;
+    }
+    parts
+}
+
 /// Plan a reel from the current selects.
 pub fn plan(project: &Project, selections: &[ClipSelection], scenes: &[ClipScene], settings: &ReelSettings) -> Result<ReelPlan, String> {
     let music = settings.music.as_ref().ok_or("Choose a song first.")?;
@@ -228,7 +245,13 @@ pub fn plan(project: &Project, selections: &[ClipSelection], scenes: &[ClipScene
     let available = cands.len();
     // The best selects, a few more than there are slots, so the order can still choose.
     cands.sort_by(|a, b| b.quality.partial_cmp(&a.quality).unwrap_or(std::cmp::Ordering::Equal));
-    cands.truncate((slots.len() * 3 / 2 + 4).max(slots.len()));
+    // File order plays every pick in turn, so it takes no spares.
+    let spares = if settings.order == ReelOrder::FileName { 0 } else { slots.len() / 2 + 4 };
+    cands.truncate(slots.len() + spares);
+    if settings.order == ReelOrder::FileName {
+        let key = |c: &Candidate| name_key(project.clips[c.clip].info.as_ref().map_or("", |i| i.name.as_str()));
+        cands.sort_by(|a, b| key(a).cmp(&key(b)).then(a.clip.cmp(&b.clip)).then(a.start.total_cmp(&b.start)));
+    }
     if settings.order == ReelOrder::AsShot {
         cands.sort_by(|a, b| a.when.partial_cmp(&b.when).unwrap_or(std::cmp::Ordering::Equal));
     }
@@ -259,6 +282,7 @@ pub fn plan(project: &Project, selections: &[ClipSelection], scenes: &[ClipScene
             v
         };
         let pick = match settings.order {
+            ReelOrder::FileName => (0..cands.len()).find(|&k| !used[k]),
             ReelOrder::AsShot => {
                 // The best of the next few unused selects in recording order.
                 let start = last.map(|k| k + 1).unwrap_or(0);
@@ -274,7 +298,11 @@ pub fn plan(project: &Project, selections: &[ClipSelection], scenes: &[ClipScene
                 // Every select is used: start again from the best.
                 used.iter_mut().for_each(|u| *u = false);
                 reused += 1;
-                (0..cands.len()).max_by(|&x, &y| value(x).partial_cmp(&value(y)).unwrap_or(std::cmp::Ordering::Equal)).unwrap()
+                if settings.order == ReelOrder::FileName {
+                    0
+                } else {
+                    (0..cands.len()).max_by(|&x, &y| value(x).partial_cmp(&value(y)).unwrap_or(std::cmp::Ordering::Equal)).unwrap()
+                }
             }
         };
         used[k] = true;
@@ -337,4 +365,16 @@ pub fn plan(project: &Project, selections: &[ClipSelection], scenes: &[ClipScene
         notes,
         beat_confidence: grid.confidence,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::name_key;
+
+    #[test]
+    fn name_order_reads_numbers_as_numbers() {
+        let mut names = ["DJI_0010.MP4", "clip10.mov", "DJI_0002.MP4", "Clip2.mov"];
+        names.sort_by_key(|n| name_key(n));
+        assert_eq!(names, ["Clip2.mov", "clip10.mov", "DJI_0002.MP4", "DJI_0010.MP4"]);
+    }
 }

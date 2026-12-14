@@ -885,3 +885,20 @@ fn as_shot_reels_keep_recording_order() {
     // Later clips in the project were recorded first, so the reel starts with them.
     assert!(order.first() > order.last(), "{order:?}");
 }
+
+#[test]
+fn file_name_reels_play_in_name_then_time_order() {
+    use selects_engine::reel::{plan, Pace, ReelOrder, ReelSettings};
+    let (mut p, sels) = reel_project();
+    // Names run against project order, and only compare right as numbers.
+    for (k, c) in p.clips.iter_mut().enumerate() {
+        c.info.as_mut().unwrap().name = format!("clip{}.mp4", 12 - k);
+    }
+    let music = selects_engine::beats::MusicInfo { path: "/m.wav".into(), name: "m.wav".into(), duration: 30.0, sample_rate: 48000, channels: 2, codec: "pcm".into() };
+    let settings = ReelSettings { music: Some(music), grid: Some(grid(120.0, 30.0)), pace: Pace::EveryBar, length: Some(16.0), order: ReelOrder::FileName, ..Default::default() };
+    let scenes = selects_engine::scene::resolve(&p);
+    let r = plan(&p, &sels, &scenes, &settings).unwrap();
+    let order: Vec<(u32, f64)> = r.shots.iter().map(|s| (s.clip_name[4..s.clip_name.len() - 4].parse().unwrap(), s.source_start)).collect();
+    assert_eq!(order.len(), 8);
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+}

@@ -443,7 +443,7 @@ function listHtml() {
       <div style="min-width:0"><div class="clip-name">${esc(c.name)}</div><div class="clip-sub"><span class="where"${tipAttr(c.folder)}>${esc(c.group || c.folder)}</span>${clipTagsSmall(c)}</div></div>
       <span class="num">${c.duration ? fmtClock(c.duration) : "–"}</span>
       <span class="num rate">${c.rate ? esc(c.rate) : "–"}${c.variable_frame_rate ? "<small>Variable</small>" : ""}</span>
-      <div class="sel-col">${selCell(c)}</div>
+      <div class="sel-col">${selCell(c)}<button class="link" data-act="remove-clip" data-id="${c.id}" aria-label="Remove ${esc(c.name)} from project">Remove</button></div>
     </div>`;
   }).join("");
   const none = !rows ? `<div class="state"><div class="empty-small" style="max-width:420px"><strong>${ui.libTab === "with" ? "No clip has a select yet" : "Every clip has at least one select"}</strong>${ui.libTab === "with" ? "Lower a minimum on the Selects tab, or wait for analysis to finish." : "Nothing is left out at these settings."}</div></div>` : "";
@@ -1556,7 +1556,7 @@ function profileTip() {
 
 const PACES = [["auto", "About 2 s"], ["every_beat", "Every beat"], ["every_two_beats", "Every 2 beats"], ["every_bar", "Every bar"], ["every_two_bars", "Every 2 bars"]];
 const SHAPES = [["landscape", "16:9"], ["vertical", "9:16"], ["square", "1:1"]];
-const ORDERS = [["as_shot", "As shot"], ["best_first", "Best first"]];
+const ORDERS = [["as_shot", "As shot"], ["best_first", "Best first"], ["file_name", "File name"]];
 const LENGTHS = [["", "Whole song"], ["15", "15 s"], ["30", "30 s"], ["60", "60 s"], ["90", "90 s"]];
 
 function reelHtml() {
@@ -1971,6 +1971,12 @@ async function addFiles(folder) {
   catch (e) { showError("The footage could not be added", String(e)); }
 }
 
+// Takes the clip out of the project only; the video file is not touched.
+async function removeClip(id) {
+  try { state = await invoke("remove_clip", { id }); renderAll(); }
+  catch (e) { showError("The clip was not removed", String(e)); }
+}
+
 async function confirmDiscard(verb) {
   if (!state?.dirty) return "go";
   return modal("Save your changes first?", `<p>This project has changes that are not saved. If you ${verb} without saving, the scores and settings since the last save are lost. The footage itself is never changed.</p>`, [
@@ -2152,6 +2158,7 @@ function wire() {
     else if (act === "fit") fitToEdits();
     else if (act === "retrace") invoke("retrace_finished_videos").then((s) => { state = s; renderAll(); });
     else if (act === "remove-finished") invoke("remove_finished_video", { path: el.dataset.path }).then((s) => { state = s; renderAll(); });
+    else if (act === "remove-clip") removeClip(Number(el.dataset.id));
     else if (act === "choose-music") chooseMusic();
     else if (act === "preview-reel") previewReel();
     else if (act === "export-reel") exportReel();
